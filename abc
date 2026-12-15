@@ -1,0 +1,138 @@
+
+    }
+
+    /**
+     * 전체 처음부터 다시 풀기
+     */
+    function restartQuiz() {
+      startQuiz();
+    }
+
+    /* ==========================================
+       자료 붙여넣기(문제 바꾸기) 모달 및 파싱 기능
+    =========================================== */
+    function openDataModal() {
+      document.getElementById('modal-message').classList.add('hidden');
+      document.getElementById('data-modal').classList.remove('hidden');
+    }
+
+    function closeDataModal() {
+      document.getElementById('data-modal').classList.add('hidden');
+    }
+
+    function showModalMessage(msg, isError = true) {
+      const box = document.getElementById('modal-message');
+      box.textContent = msg;
+      box.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'bg-emerald-50', 'text-emerald-700');
+      if (isError) {
+        box.classList.add('bg-rose-50', 'text-rose-700');
+      } else {
+        box.classList.add('bg-emerald-50', 'text-emerald-700');
+      }
+    }
+
+    /**
+     * 기본 10문제로 되돌리기
+     */
+    function resetToDefaultData() {
+      baseQuestions = JSON.parse(JSON.stringify(DEFAULT_QUESTIONS));
+      document.getElementById('dataset-badge').textContent = '직업기초능력 · 의사소통능력 × 한글 맞춤법 (10문제)';
+      document.getElementById('custom-data-input').value = '';
+      showModalMessage('NCS 연계 공통국어1 기본 10문제로 복원되었습니다.', false);
+      setTimeout(() => {
+        closeDataModal();
+        startQuiz();
+      }, 700);
+    }
+
+    /**
+     * 사용자가 붙여넣은 텍스트/JSON 자료를 파싱하여 최대 10문제 퀴즈로 적용
+     */
+    function applyCustomData() {
+      const raw = document.getElementById('custom-data-input').value.trim();
+      if (!raw) {
+        showModalMessage('붙여넣은 자료가 비어 있습니다. 문제 내용을 입력해 주세요.', true);
+        return;
+      }
+
+      try {
+        let parsedQuestions = [];
+
+        if (raw.startsWith('[') || raw.startsWith('{')) {
+          const jsonData = JSON.parse(raw);
+          const arr = Array.isArray(jsonData) ? jsonData : (jsonData.questions || []);
+          parsedQuestions = arr.map((item, i) => ({
+            question: item.question || item.q || `${i + 1}번 문제`,
+            options: item.options || item.choices || [],
+            answerIndex: typeof item.answerIndex === 'number' ? item.answerIndex : (Number(item.answer) - 1),
+            explanation: item.explanation || item.desc || '해설이 제공되지 않았습니다.'
+          }));
+        } else {
+          const blocks = raw.split(/\n\s*---+\s*\n|\n\s*\n/).map(b => b.trim()).filter(Boolean);
+          
+          for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+            const lines = blocks[bIdx].split('\n').map(l => l.trim()).filter(Boolean);
+            let qText = '';
+            let opts = [];
+            let ansIdx = -1;
+            let expText = '';
+
+            lines.forEach(line => {
+              if (/^(문제|Q\d*)[.:)\s]/i.test(line)) {
+                qText = line.replace(/^(문제|Q\d*)[.:)\s]*/i, '').trim();
+              } else if (/^([1-4][.)]|①|②|③|④)\s*/.test(line)) {
+                const mapCircle = { '①': 0, '②': 1, '③': 2, '④': 3 };
+                const firstChar = line.charAt(0);
+                if (mapCircle[firstChar] !== undefined) {
+                  opts.push(line.slice(1).trim());
+                } else {
+                  opts.push(line.replace(/^[1-4][.)]\s*/, '').trim());
+                }
+              } else if (/^(정답|답)[.:)\s]/i.test(line)) {
+                const ansStr = line.replace(/^(정답|답)[.:)\s]*/i, '').trim();
+                const circleMap = { '①': 1, '②': 2, '③': 3, '④': 4 };
+                const num = circleMap[ansStr.charAt(0)] || parseInt(ansStr.replace(/[^1-4]/g, ''), 10);
+                if (num >= 1 && num <= 4) ansIdx = num - 1;
+              } else if (/^(해설|풀이)[.:)\s]/i.test(line)) {
+                expText = line.replace(/^(해설|풀이)[.:)\s]*/i, '').trim();
+              } else if (!qText) {
+                qText = line;
+              } else if (expText) {
+                expText += ' ' + line;
+              }
+            });
+
+            if (qText && opts.length === 4 && ansIdx >= 0 && ansIdx <= 3) {
+              parsedQuestions.push({
+                question: qText,
+                options: opts,
+                answerIndex: ansIdx,
+                explanation: expText || '정답을 확인해 보세요.'
+              });
+            }
+          }
+        }
+
+        const validQuestions = parsedQuestions.filter(
+          q => q.question && Array.isArray(q.options) && q.options.length === 4 && q.answerIndex >= 0 && q.answerIndex <= 3
+        );
+
+        if (validQuestions.length === 0) {
+          showModalMessage('인식할 수 있는 4지선다 문제가 없습니다. [간편 입력 형식 예시]를 확인해 주세요.', true);
+          return;
+        }
+
+        // 최대 10문제까지 적용
+        baseQuestions = validQuestions.slice(0, 10);
+        document.getElementById('dataset-badge').textContent = `사용자 자료 적용 · 총 ${baseQuestions.length}문제`;
+        
+        showModalMessage(`총 ${baseQuestions.length}문제가 성공적으로 적용되었습니다!`, false);
+        setTimeout(() => {
+          closeDataModal();
+          startQuiz();
+        }, 700);
+
+      } catch (err) {
+        showModalMessage('자료 형식을 읽는 중 오류가 발생했습니다. 입력 형식을 다시 확인해 주세요.', true);
+      }
+    }
